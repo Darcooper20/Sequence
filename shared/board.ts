@@ -9,34 +9,19 @@ export const CELLS = SIZE * SIZE;
 export const FREE = 'FREE';
 export const CORNERS: readonly number[] = [0, 9, 90, 99];
 
-/** One arm of the double spiral: half of each ring, passing to the other side at every ring. */
-export const ARM: readonly number[] = (() => {
-  const path: number[] = [];
-  for (let ring = 0; ring < SIZE / 2; ring++) {
-    const far = SIZE - 1 - ring;
-    const half: number[] = [];
-    for (let col = ring; col <= far; col++) half.push(ring * SIZE + col);
-    for (let row = ring + 1; row < far; row++) half.push(row * SIZE + far);
-    path.push(...half.map((cell) => (ring % 2 === 0 ? cell : CELLS - 1 - cell)));
-  }
-  return path.filter((cell) => !CORNERS.includes(cell));
-})();
-
-/**
- * Our own layout: two spirals start at opposite corners and wind to the middle, each a full
- * set of cards with every suit in order. A card's twin is always directly opposite it.
- */
-function buildBoard(): readonly string[] {
-  const cards = SUITS.flatMap((s) => BOARD_RANKS.map((r) => r + s));
-  const board: string[] = Array(CELLS).fill(FREE);
-  ARM.forEach((cell, i) => {
-    board[cell] = cards[i]!;
-    board[CELLS - 1 - cell] = cards[i]!;
-  });
-  return board;
-}
-
-export const BOARD = buildBoard();
+/** The family's chosen layout. Every card appears twice; the corners are free. */
+export const BOARD: readonly string[] = `
+  FREE TS QS KS AS 2D 3D 4D 5D FREE
+  9S   TH 9H 8H 7H 6H 5H 4H 3H 6D
+  8S   QH 7D 8D 9D TD QD KD 2H 7D
+  7S   KH 6D 2C AH KH QH AD 2S 8D
+  6S   AH 5D 3C 4H 3H TH AC 3S 9D
+  5S   2C 4D 4C 5H 2H 9H KC 4S TD
+  4S   3C 3D 5C 6H 7H 8H QC 5S QD
+  3S   4C 2D 6C 7C 8C 9C TC 6S KD
+  2S   5C AS KS QS TS 9S 8S 7S AD
+  FREE 6C 7C 8C 9C TC QC KC AC FREE
+`.trim().split(/\s+/);
 
 /** Every straight run of five cells. */
 export const WINDOWS: readonly (readonly number[])[] = (() => {

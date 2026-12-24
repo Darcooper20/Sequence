@@ -31,7 +31,7 @@ turn-by-day play with push notifications.
 - Deck empty: reshuffle discards. Nobody able to move: draw.
 
 Our calls: cards are drawn automatically, completed sequences are detected
-automatically, and the board layout is our own.
+automatically. The board layout is the one the family chose (see 1.3.0).
 
 ## Structure
 
@@ -65,4 +65,9 @@ Each seat has a secret token kept on that device, used to reconnect.
 - Fixed messages rather than typing, so nothing unkind can be sent.
 - Hints use the computer player's judgement and only the cards that player can see.
 - Pictures are seen by everyone. Chip design, sound and board direction are per phone.
-- The board is two spirals that meet in the middle; a card's twin is directly opposite.
+- The board was two spirals that met in the middle. Replaced in 1.3.0.
+
+## Changed in 1.3.0
+
+- The board follows the layout in the family's reference picture. The picture shows the 9 of
+  clubs three times and the 8 once, so the first of the pair in row 8 is the 8 of clubs.

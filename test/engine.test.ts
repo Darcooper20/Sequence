@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ARM, BOARD, CORNERS, WINDOWS, fullDeck } from '../shared/board.ts';
+import { BOARD, CORNERS, WINDOWS, fullDeck } from '../shared/board.ts';
 import {
   applyMove, canSeat, findSequences, isDead, newGame, targets, viewFor, type GameState, type Move,
 } from '../shared/engine.ts';
@@ -29,13 +29,10 @@ function play(g: GameState, move: Move, seat = 0): GameState {
 }
 
 describe('board and deck', () => {
-  it('winds each suit in order towards the middle, with twins opposite', () => {
-    expect(new Set([...ARM, ...ARM.map((c) => 99 - c)]).size).toBe(96);
-    expect(BOARD.every((c, i) => c === BOARD[99 - i])).toBe(true);
-    // Each card touches the next one, apart from the step over a free corner.
-    const gaps = ARM.slice(1).filter((c, i) => ![1, 10].includes(Math.abs(c - ARM[i]!)));
-    expect(gaps).toEqual([19]);
-    expect(ARM.slice(0, 13).map((c) => BOARD[c]).join(' ')).toBe('2H 3H 4H 5H 6H 7H 8H 9H TH QH KH AH 2C');
+  it('is laid out as chosen, starting from the top left', () => {
+    expect(BOARD).toHaveLength(100);
+    expect(BOARD.slice(0, 10).join(' ')).toBe('FREE TS QS KS AS 2D 3D 4D 5D FREE');
+    expect(BOARD.slice(90).join(' ')).toBe('FREE 6C 7C 8C 9C TC QC KC AC FREE');
   });
 
   it('has four free corners and every non-jack card exactly twice', () => {
