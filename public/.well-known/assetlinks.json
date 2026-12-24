@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.rowdyjacks.app",
+    "sha256_cert_fingerprints": ["C8:BE:1A:56:9D:41:91:63:51:95:21:D0:1F:60:8E:FE:68:DC:25:2C:04:C7:8B:ED:0B:78:E9:EC:C2:2A:D9:5D"]
+  }
+}]

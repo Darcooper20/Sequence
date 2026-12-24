@@ -1,13 +1,14 @@
 {
   "name": "rowdy-jacks",
   "private": true,
-  "version": "1.1.1",
+  "version": "1.2.0",
   "type": "module",
   "scripts": {
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json && tsc -p worker/tsconfig.json",
     "test": "vitest run",
     "test:live": "node test/live.ts",
+    "release-check": "npm test && npm run typecheck && npm run build",
     "start": "vite build && wrangler dev --port 8787",
     "deploy": "vite build && wrangler deploy"
   },

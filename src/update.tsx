@@ -1,48 +1,70 @@
 import { useEffect, useState } from 'preact/hooks';
 import { registerSW } from 'virtual:pwa-register';
 
-let ready = false;
-let tell: (() => void) | null = null;
-let registration: ServiceWorkerRegistration | undefined;
+type Status = 'none' | 'ask' | 'updating';
+
+const LONG_AWAY = 5 * 60_000;
+const RETRY_AFTER = 60_000;
+
+let status: Status = 'none';
+let tell: ((s: Status) => void) | null = null;
+function setStatus(s: Status) { status = s; tell?.(s); }
+
+/** Whether the player has done anything since opening the app, or coming back after a while. */
+let touched = false;
+let leftAt = 0;
+for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => { touched = true; }, true);
+
+/** False if an automatic update was tried moments ago, so a failing one cannot reload for ever. */
+function mayUpdateAlone(): boolean {
+  try {
+    if (Date.now() - Number(sessionStorage.getItem('rj:updated') ?? 0) < RETRY_AFTER) return false;
+    sessionStorage.setItem('rj:updated', String(Date.now()));
+    return true;
+  } catch { return false; }
+}
 
 registerSW({
   immediate: true,
-  onNeedRefresh() { ready = true; tell?.(); },
+  // Just opened: update straight away. In the middle of something: ask first.
+  onNeedRefresh() { if (!touched && mayUpdateAlone()) void applyUpdate(); else setStatus('ask'); },
   onRegisteredSW(_url, r) {
-    registration = r;
     // Phones keep apps open for days, so also look whenever the app comes back on screen.
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && navigator.onLine) r?.update().catch(() => {});
+      if (document.visibilityState !== 'visible') { leftAt = Date.now(); return; }
+      if (Date.now() - leftAt > LONG_AWAY) touched = false;
+      if (navigator.onLine) r?.update().catch(() => {});
     });
   },
 });
 
 /** Reloads as soon as the waiting release has really taken over. */
-function applyUpdate() {
+async function applyUpdate() {
+  setStatus('updating');
   let done = false;
   const reload = () => { if (!done) { done = true; location.reload(); } };
-  const next = registration?.waiting;
+  // Never get stuck here. If this is too soon, the app simply asks.
+  setTimeout(reload, 6000);
+  const next = (await navigator.serviceWorker.getRegistration())?.waiting;
   if (!next) return reload();
   next.addEventListener('statechange', () => { if (next.state === 'activated' || next.state === 'redundant') reload(); });
   next.postMessage({ type: 'SKIP_WAITING' });
-  // Never leave the button stuck. If this is too soon, the app simply asks again.
-  setTimeout(reload, 6000);
 }
 
 export function UpdatePrompt() {
-  const [show, setShow] = useState(ready);
-  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(status);
   useEffect(() => {
-    tell = () => setShow(true);
-    if (ready) setShow(true);
+    tell = setNow;
+    setNow(status);
     return () => { tell = null; };
   }, []);
-  if (!show) return null;
+  if (now === 'none') return null;
+  if (now === 'updating') return <section class="update" role="status"><p><b>Updating to the newest version.</b></p></section>;
   return (
     <section class="update" role="alert">
       <p><b>Update available.</b> Any game in progress is kept.</p>
-      <button class="btn" disabled={busy} onClick={() => { setBusy(true); applyUpdate(); }}>{busy ? 'Updating' : 'Update now'}</button>
-      <button class="btn quiet" onClick={() => setShow(false)}>Later</button>
+      <button class="btn" onClick={() => void applyUpdate()}>Update now</button>
+      <button class="btn quiet" onClick={() => setStatus('none')}>Later</button>
     </section>
   );
 }

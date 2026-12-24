@@ -1,4 +1,4 @@
-// Publishes one release after another and checks that an open app asks before updating.
+// Publishes one release after another and checks that the app updates itself on opening, and asks during play.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { readFile, rm, writeFile } from 'node:fs/promises';
@@ -42,27 +42,30 @@ try {
   const game = `JSON.stringify(JSON.parse(localStorage.getItem('rj:solo')).hands[0])`;
   const hand = await edge.until('saved game', game);
 
+  // Released while someone is playing: ask, and change nothing until they agree.
+  for (const type of ['mousePressed', 'mouseReleased']) await edge.cdp('Input.dispatchMouseEvent', { type, x: 195, y: 400, button: 'left', clickCount: 1 });
   live = 'dist-test-2';
-  await edge.goto('http://localhost:8788/');
+  await edge.run(`navigator.serviceWorker.getRegistration().then((r) => r.update()).then(() => true)`);
   await edge.until('update prompt', prompt);
-  assert.equal(await edge.run(version), 'Version 1.0.0-test', 'nothing changes until the player agrees');
-  console.log('PASS opening the app after a new release asks to update');
+  await sleep(1000);
+  assert.equal(await edge.run(`document.querySelector('.update .btn').textContent`), 'Update now');
   if (process.env.SHOT) await writeFile(process.env.SHOT, Buffer.from((await edge.cdp('Page.captureScreenshot')).result.data, 'base64'));
-
   await edge.run(`[...document.querySelectorAll('.update button')].find(b => b.textContent === 'Later').click()`);
   await edge.until('prompt closed', `!document.querySelector('.update')`);
-  await edge.goto('http://localhost:8788/');
-  await edge.until('asked again', prompt);
-  console.log('PASS choosing Later asks again next time');
+  assert.equal(await edge.run(`document.querySelectorAll('.cell').length`), 100);
+  console.log('PASS a release during play asks first, and Later leaves the game alone');
 
-  await edge.run(`document.querySelector('.update .btn').click()`);
+  await edge.goto('http://localhost:8788/');
   await edge.until('release 2', `${version} === 'Version 2.0.0-test'`);
+  await sleep(1000);
   assert.equal(await edge.run(prompt), false);
   await edge.goto('http://localhost:8788/solo');
   await edge.until('board', `document.querySelectorAll('.cell').length === 100`);
   assert.equal(await edge.run(game), hand);
-  console.log('PASS Update now loads the new release and keeps the saved game');
+  console.log('PASS opening the app updates it with no taps and keeps the saved game');
 
+  const allowAnother = `sessionStorage.removeItem('rj:updated')`;
+  await edge.run(allowAnother);
   live = 'dist-test-3';
   stalePages = 'dist-test-2';
   await edge.goto('http://localhost:8788/');
@@ -73,13 +76,17 @@ try {
 
   stalePages = null;
   await edge.goto('http://localhost:8788/');
-  await edge.until('prompt for release 3', prompt);
+  await edge.until('release 3', `${version} === 'Version 3.0.0-test'`);
+  console.log('PASS the finished release installs itself on the next opening');
+
+  // Straight after an automatic update, another one asks, so a bad release cannot reload for ever.
+  live = 'dist-test-1';
+  await edge.goto('http://localhost:8788/');
+  await edge.until('prompt', prompt);
+  assert.equal(await edge.run(version), 'Version 3.0.0-test');
   await edge.run(`document.querySelector('.update .btn').click()`);
-  await edge.until('release 3', `${version} === 'Version 3.0.0-test'`).catch(async (e) => {
-    console.log('state:', await edge.run(`navigator.serviceWorker.getRegistration().then(r => JSON.stringify({ shows: ${version}, button: document.querySelector('.update .btn')?.textContent, waiting: r.waiting?.state, active: r.active?.state, installing: r.installing?.state }))`));
-    throw e;
-  });
-  console.log('PASS Update now works the moment the prompt appears');
+  await edge.until('the last release', `${version} === 'Version 1.0.0-test'`);
+  console.log('PASS it never updates itself twice in a row, and Update now works');
   code = 0;
 } catch (e) {
   console.log('FAIL', e);

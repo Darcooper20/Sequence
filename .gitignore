@@ -7,3 +7,4 @@ dist-test-*/
 *.keystore
 *.jks
 *.log
+*.apk
