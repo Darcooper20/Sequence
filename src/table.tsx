@@ -89,7 +89,8 @@ function Countdown({ room }: { room: RoomView }) {
 function describeLast(room: RoomView, g: GameView): string {
   if (!g.last) return '';
   const { seat, kind, card, cell, sequences } = g.last;
-  const who = seat === g.seat ? 'You' : room.players[seat]?.name ?? 'Someone';
+  let who = seat === g.seat ? 'You' : room.players[seat]?.name ?? 'Someone';
+  if (room.lastByComputer) who = `Computer, for ${seat === g.seat ? 'you' : who},`;
   if (kind === 'swap') return `${who} swapped a dead ${cardName(card)}.`;
   const where = cardName(BOARD[cell!]!);
   if (kind === 'remove') return `${who} removed the chip on the ${where}.`;
@@ -150,7 +151,7 @@ export function Table({ room, link, send, onLeave, solo, said = NOBODY }: Props)
 
   const turnOf = room.players[g.turn];
   const prompt = link !== 'open' ? 'Connection lost. Reconnecting.'
-    : !myTurn ? `${turnOf?.name}'s turn${turnOf && !turnOf.online ? ' (away)' : ''}`
+    : !myTurn ? `${turnOf?.name}'s turn${turnOf?.bot && !solo ? ' (computer)' : turnOf && !turnOf.online ? ' (away)' : ''}`
     : !card ? 'Your turn. Pick a card.'
     : dead ? (g.swapped ? 'Dead card. You have already swapped this turn.' : 'Dead card. Both spaces are taken.')
     : tip !== null ? `Hint: ${isRemoveJack(card) ? 'remove the chip that is lit up' : 'play on the space that is lit up'}.`
@@ -190,6 +191,7 @@ export function Table({ room, link, send, onLeave, solo, said = NOBODY }: Props)
             <Chip side={sideOf(seat, g.sides)} />
             <Picture pic={p.pic} />
             <span>{seat === g.seat ? 'You' : p.name}</span>
+            {p.bot && !solo && <small>Computer</small>}
             {isHost && !solo && !p.bot && seat !== g.seat && !p.online && !g.over && (
               <button class="btn quiet small" onClick={() => send({ t: 'remove', id: p.id })}>Use computer</button>
             )}
@@ -273,7 +275,7 @@ export function Table({ room, link, send, onLeave, solo, said = NOBODY }: Props)
 
       <dialog ref={confirmLeave} aria-label="Leave the game?">
         <h2>Leave the game?</h2>
-        <p>{solo ? 'Your game is saved on this phone.' : 'The computer will play for you until you come back.'}</p>
+        <p>{solo ? 'Your game is saved on this phone.' : room.turnSeconds === 0 ? 'Your place is kept until you come back.' : 'Your place is kept. If your time runs out, the computer plays that turn.'}</p>
         <form method="dialog" class="row">
           <button class="btn">Keep playing</button>
           <button class="btn second" onClick={onLeave}>Leave game</button>

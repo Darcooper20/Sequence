@@ -55,7 +55,7 @@ Each seat has a secret token kept on that device, used to reconnect.
 
 - Two people act at once, or a tap is sent twice: the second is rejected cleanly.
 - Someone's phone sleeps mid-game: seat held, game resumes on return.
-- Someone never returns: the turn timer plays for them so the game continues.
+- Someone never returns: the host can hand their seat to the computer, or a turn timer plays for them.
 - Joining a full, started or non-existent room: a clear message.
 - Malformed or oversized messages: ignored without harming the room.
 
@@ -71,3 +71,11 @@ Each seat has a secret token kept on that device, used to reconnect.
 
 - The board follows the layout in the family's reference picture. The picture shows the 9 of
   clubs three times and the 8 once, so the first of the pair in row 8 is the 8 of clubs.
+
+## Changed in 1.4.0
+
+- The computer never plays for a person unless the host taps Use computer or picks a turn limit.
+  New games have no turn limit. Leaving a game keeps the seat, and a rematch cannot
+  start with the computer in the place of someone who left.
+- With a turn limit, someone who drops out during their turn gets at least 60 seconds to return.
+- Computer players are marked during the game, and a move made for a person says so.

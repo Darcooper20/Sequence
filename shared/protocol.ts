@@ -25,7 +25,7 @@ export interface PlayerView {
   name: string;
   /** Position in PICTURES, or -1 for computer players. */
   pic: number;
-  /** True for computer players, and while the computer covers for someone who left. */
+  /** True for computer players, and for a person whose seat the host gave to the computer. */
   bot: boolean;
   side: number;
   online: boolean;
@@ -45,6 +45,8 @@ export interface RoomView {
   /** The scoreboard this room's games count towards. Empty when playing alone. */
   family: string;
   game: GameView | null;
+  /** The last move was made by the computer on behalf of a person. */
+  lastByComputer?: boolean;
   /** Milliseconds left in this turn when the message was sent, or null for no limit. */
   timeLeft: number | null;
 }

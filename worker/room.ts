@@ -22,7 +22,7 @@ interface Player {
   name: string;
   pic: number;
   side: number;
-  /** The computer is playing for someone who left. */
+  /** The host handed this seat to the computer, or the person left once the game was over. */
   covered: boolean;
 }
 
@@ -40,11 +40,16 @@ interface RoomState {
   game: GameState | null;
   /** When the current turn must be played by the computer. Null = wait. */
   turnDue: number | null;
+  /** This turn was already extended for someone who dropped out. */
+  waited?: boolean;
+  /** The last move was the computer's, on behalf of a person. */
+  lastByComputer?: boolean;
   expires: number;
 }
 
 const BOT_DELAY = 1_100;
-const ABSENT_DELAY = 20_000;
+/** How long someone who drops out has to come back, when turns are timed. */
+const ABSENT_WAIT = 60_000;
 const SCORE_RETRY = 30_000;
 const SAY_EVERY = 800;
 const ROOM_LIFETIME = 24 * 60 * 60 * 1000;
@@ -75,7 +80,7 @@ export class Room extends DurableObject<Env> {
   async open(code: string, family: string): Promise<boolean> {
     if (this.room) return false;
     this.room = {
-      code, phase: 'lobby', sides: 2, turnSeconds: 60, players: [], wins: [0, 0, 0],
+      code, phase: 'lobby', sides: 2, turnSeconds: 0, players: [], wins: [0, 0, 0],
       gamesPlayed: 0, family, unscored: [], game: null, turnDue: null, expires: Date.now() + ROOM_LIFETIME,
     };
     await this.save();
@@ -127,7 +132,7 @@ export class Room extends DurableObject<Env> {
     if (r.phase === 'playing' && r.game && r.turnDue !== null && now >= r.turnDue) {
       const seat = r.game.turn;
       const move = chooseMove(viewFor(r.game, seat), rng);
-      if (move) this.play(r, seat, move);
+      if (move) this.play(r, seat, move, true);
       await this.commit();
       return;
     }
@@ -138,6 +143,8 @@ export class Room extends DurableObject<Env> {
   private async join(ws: WebSocket, msg: Extract<ClientMessage, { t: 'hello' }>) {
     const r = this.room!;
     let me = msg.token ? r.players.find((p) => p.token === msg.token) : undefined;
+    // Taking a seat back from the computer mid-turn starts that turn's time afresh.
+    const tookBack = !!me?.covered && !!r.game && r.players[r.game.turn] === me;
     if (me) {
       me.covered = false;
       if (msg.name && r.phase === 'lobby') me.name = this.freeName(r, msg.name, me);
@@ -152,7 +159,7 @@ export class Room extends DurableObject<Env> {
     }
     ws.serializeAttachment(me.id);
     this.send(ws, { t: 'welcome', token: me.token! });
-    this.setTurnClock(r, true);
+    this.setTurnClock(r, !tookBack);
     await this.commit();
   }
 
@@ -214,6 +221,9 @@ export class Room extends DurableObject<Env> {
   }
 
   private start(r: RoomState): string | null {
+    // Never deal a person's seat to the computer without the host choosing that.
+    const gone = r.players.find((p) => p.covered);
+    if (gone) return `${gone.name} has left. Tap Change teams to set up the next game.`;
     const teams = Array.from({ length: r.sides }, (_, s) => r.players.filter((p) => p.side === s));
     if (teams.some((t) => t.length !== teams[0]!.length)) return 'Every team needs the same number of players.';
     if (!canSeat(r.players.length, r.sides)) return 'Add more players to start.';
@@ -226,10 +236,11 @@ export class Room extends DurableObject<Env> {
     return null;
   }
 
-  private play(r: RoomState, seat: number, move: Move): string | null {
+  private play(r: RoomState, seat: number, move: Move, byComputer = false): string | null {
     const result = applyMove(r.game!, seat, move, rng);
     if (!result.ok) return result.error;
     r.game = result.state;
+    r.lastByComputer = byComputer && r.players[seat]!.token !== null;
     if (r.game.over) {
       r.phase = 'over';
       if (r.game.winner !== null) r.wins[r.game.winner]!++;
@@ -281,7 +292,8 @@ export class Room extends DurableObject<Env> {
 
   private depart(r: RoomState, p: Player, notice: string | null) {
     if (r.phase === 'lobby') r.players = r.players.filter((x) => x !== p);
-    else if (p.token) p.covered = true;
+    // Leaving mid-game keeps the seat for that person. Only the host can hand it to the computer.
+    else if (p.token && (notice || r.phase === 'over')) p.covered = true;
     for (const ws of this.ctx.getWebSockets()) {
       if (this.idOf(ws) !== p.id) continue;
       if (notice) this.send(ws, { t: 'error', message: notice, fatal: true });
@@ -300,8 +312,9 @@ export class Room extends DurableObject<Env> {
   }
 
   /**
-   * Decides when the computer plays the current turn. `keep` is for changes in who is
-   * connected: it may bring the time forward but never gives the same turn more time.
+   * Decides when the computer plays the current turn. For a person that is only when the
+   * host set a turn limit and it ran out. `keep` is for changes in who is connected: the
+   * same turn carries on, and dropping out adds time to come back, once per turn.
    */
   private setTurnClock(r: RoomState, keep = false) {
     const online = this.online();
@@ -310,18 +323,24 @@ export class Room extends DurableObject<Env> {
       r.turnDue = null;
       return;
     }
+    const now = Date.now();
+    const scale = Number(this.env.TIME_SCALE);
     const p = r.players[r.game.turn]!;
-    const limit = isBot(p) ? BOT_DELAY
-      : r.turnSeconds === 0 ? null
-      : online.has(p.id) ? r.turnSeconds * 1000
-      : Math.min(ABSENT_DELAY, r.turnSeconds * 1000);
-    if (limit === null) {
+    const running = keep ? r.turnDue : null;
+    if (isBot(p)) {
+      r.turnDue = Math.min(running ?? Infinity, now + BOT_DELAY * scale);
+      return;
+    }
+    if (r.turnSeconds === 0) {
       r.turnDue = null;
       return;
     }
-    const due = Date.now() + limit * Number(this.env.TIME_SCALE);
-    const waiting = keep && r.turnDue !== null && r.turnDue > Date.now();
-    r.turnDue = waiting ? Math.min(r.turnDue!, due) : due;
+    if (running === null) r.waited = false;
+    r.turnDue = running ?? now + r.turnSeconds * 1000 * scale;
+    if (!online.has(p.id) && !r.waited) {
+      r.turnDue = Math.max(r.turnDue, now + ABSENT_WAIT * scale);
+      r.waited = true;
+    }
   }
 
   private smallestSide(r: RoomState): number {
@@ -350,6 +369,7 @@ export class Room extends DurableObject<Env> {
     return {
       code: r.code, phase: r.phase, sides: r.sides, turnSeconds: r.turnSeconds,
       you: id, hostId: this.hostId(r), wins: r.wins.slice(0, r.sides), family: r.family,
+      lastByComputer: r.lastByComputer ?? false,
       players: r.players.map((p) => ({
         id: p.id, name: p.name, pic: p.pic, side: p.side, bot: isBot(p), online: p.token === null || online.has(p.id),
       })),
