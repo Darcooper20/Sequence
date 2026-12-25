@@ -75,7 +75,7 @@ async function pair(turnSeconds = 60, family?: string) {
   await until('Ann in', () => a.room);
   const b = await new Client(code, 'Bob').connect();
   await until('both in', () => a.room!.players.length === 2 && b.room);
-  if (turnSeconds !== 60) {
+  if (turnSeconds !== a.room!.turnSeconds) {
     a.send({ t: 'config', sides: 2, turnSeconds });
     await until('timer set', () => a.room!.turnSeconds === turnSeconds);
   }
@@ -151,17 +151,67 @@ const scenarios: Record<string, () => Promise<void>> = {
     await until('shown online', () => a.room!.players.every((p) => p.online));
   },
   async 'the timer plays for someone who does nothing'() {
-    const { a } = await pair(30);
+    const { a, b } = await pair(30);
     await until('timer moved for Ann', () => a.room!.game!.moveNo >= 1);
+    assert.equal(a.room!.lastByComputer, true, 'the move is labelled');
+    if (b.room!.game!.turn === b.room!.game!.seat) {
+      const n = b.room!.game!.moveNo;
+      b.takeTurn();
+      await until('Bob moved', () => a.room!.game!.moveNo > n);
+      assert.equal(a.room!.lastByComputer, false, "a person's own move is not");
+    }
   },
-  async 'the computer covers for someone who leaves, until they return'() {
+  async 'without a turn limit, the computer never plays for a person'() {
+    const a = await new Client(await newRoom(), 'Ann').connect();
+    await until('in', () => a.room);
+    assert.equal(a.room!.turnSeconds, 0, 'no limit unless the host picks one');
+    const { a: ann, b } = await pair(0);
+    ann.takeTurn();
+    await until("Bob's turn", () => ann.room!.game!.moveNo === 1);
+    b.ws.close();
+    await until('away', () => ann.room!.players.some((p) => !p.online));
+    await new Promise((r) => setTimeout(r, 3000)); // 150 seconds of game time
+    assert.equal(ann.room!.game!.moveNo, 1);
+  },
+  async 'someone who drops out gets 60 seconds to come back'() {
+    const { a, b } = await pair(30);
+    a.takeTurn();
+    await until("Bob's turn", () => a.room!.game!.moveNo === 1);
+    b.ws.close();
+    const start = Date.now();
+    await until('computer stepped in', () => a.room!.game!.moveNo > 1);
+    const waited = (Date.now() - start) / 20; // game seconds at TIME_SCALE 0.02
+    assert.ok(waited > 55 && waited < 90, `waited ${waited} seconds`);
+    assert.equal(a.room!.lastByComputer, true);
+  },
+  async 'someone who leaves keeps their place, until the host uses the computer'() {
     const { a, b } = await pair(0);
     b.send({ t: 'leave' });
-    await until('covered', () => a.room!.players.some((p) => p.bot));
-    a.send({ t: 'move', moveNo: 0, move: chooseMove(a.room!.game!, Math.random)! });
+    await until('away', () => a.room!.players.some((p) => !p.online));
+    a.takeTurn();
+    await until("Bob's turn", () => a.room!.game!.moveNo === 1);
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal(a.room!.game!.moveNo, 1, 'the computer waits');
+    const bob = a.room!.players.find((p) => p.name === 'Bob')!;
+    assert.equal(bob.bot, false);
+    a.send({ t: 'remove', id: bob.id });
     await until('computer replied', () => a.room!.game!.moveNo >= 2);
+    assert.equal(a.room!.lastByComputer, true);
     await b.connect();
     await until('taken back', () => a.room!.players.every((p) => !p.bot));
+  },
+  async 'a rematch does not swap a person for the computer'() {
+    const { a, b } = await pair(0);
+    a.playOn(); b.playOn();
+    await untilOver(a);
+    a.auto = false;
+    b.send({ t: 'leave' });
+    await until('left', () => a.room!.players.some((p) => p.bot));
+    a.send({ t: 'start' });
+    await until('refused', () => a.errors.some((e) => /Bob has left/.test(e.message)));
+    assert.equal(a.room!.phase, 'over');
+    a.send({ t: 'lobby' });
+    await until('lobby without Bob', () => a.room!.phase === 'lobby' && a.room!.players.length === 1);
   },
   async 'the game pauses when everyone is away'() {
     const { a, b } = await pair(30);

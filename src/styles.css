@@ -178,6 +178,7 @@ dialog .row { margin-top: 1rem; }
 .score i.made { background: var(--side); }
 .players { flex: 1; min-width: 0; display: flex; gap: .375rem; overflow-x: auto; scrollbar-width: none; }
 .players li { display: flex; align-items: center; gap: .375rem; flex: none; padding: .1875rem .625rem .1875rem .25rem; border-radius: 2rem; font-weight: 600; font-size: .9375rem; border: 2px solid transparent; }
+.players small { padding: 0 .375rem; border: 1px solid currentColor; border-radius: 1rem; font-size: .75rem; }
 .players .active { background: var(--paper); border-color: var(--ink); }
 .players li:first-child { margin-left: auto; }
 .players li:last-child { margin-right: auto; }

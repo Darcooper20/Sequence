@@ -97,6 +97,7 @@ export function Lobby({ room, link, send, onLeave, onNotice }: Props) {
                 <span>{s === 0 ? 'No limit' : s < 60 ? `${s} sec` : `${s / 60} min`}</span></label>
             ))}
           </fieldset>
+          {room.turnSeconds > 0 && <p class="hint">If someone runs out of time, the computer plays that turn for them.</p>}
           <button class="btn start" disabled={blocked !== null} onClick={() => send({ t: 'start' })}>Start game</button>
           {blocked && <p class="hint">{blocked}</p>}
         </section>
